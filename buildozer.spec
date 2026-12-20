@@ -1,0 +1,19 @@
+[app]
+title = Archipelago
+package.name = archipelago
+package.domain = org.archipelago.unofficial
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,json,yaml,yml,txt,apworld,ttf,md
+source.include_patterns = Archipelago/*
+version = 0.1
+requirements = python3,kivy,websockets,colorama,pyyaml,jellyfish,schema,certifi,platformdirs,typing_extensions,jinja2,markupsafe,pillow,requests,urllib3,cymem,bsdiff4
+orientation = portrait
+android.permissions = INTERNET,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
+android.api = 33
+android.minapi = 24
+android.archs = arm64-v8a
+android.accept_sdk_license = True
+
+[buildozer]
+log_level = 2
+warn_on_root = 1
