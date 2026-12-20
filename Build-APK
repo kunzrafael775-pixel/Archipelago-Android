@@ -1,0 +1,115 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ap_ref:
+        description: "Archipelago Tag/Branch (z. B. main)"
+        default: "main"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Archipelago holen
+        run: |
+          REF="${{ github.event.inputs.ap_ref }}"
+          git clone --depth 1 --branch "${REF:-main}" https://github.com/ArchipelagoMW/Archipelago.git Archipelago
+          rm -rf Archipelago/.git Archipelago/WebHostLib Archipelago/docs Archipelago/test
+
+      - name: App-Dateien erzeugen
+        run: |
+          cat > main.py << 'PYEOF'
+          import os, sys, traceback
+          base = os.path.dirname(os.path.abspath(__file__))
+          ap = os.path.join(base, "Archipelago")
+          sys.path.insert(0, ap)
+          os.chdir(ap)
+
+          try:
+              import orjson
+          except ImportError:
+              import json, types
+              m = types.ModuleType("orjson")
+              m.OPT_INDENT_2 = 1
+              m.OPT_NON_STR_KEYS = 2
+              m.OPT_SORT_KEYS = 4
+              m.JSONDecodeError = json.JSONDecodeError
+              m.dumps = lambda o, default=None, option=None: json.dumps(
+                  o, default=default, indent=2 if option and option & 1 else None).encode()
+              m.loads = lambda s: json.loads(s)
+              sys.modules["orjson"] = m
+
+          try:
+              import ModuleUpdate
+              ModuleUpdate.update_ran = True
+          except Exception:
+              pass
+
+          try:
+              from android.storage import app_storage_path
+              os.environ["XDG_DATA_HOME"] = app_storage_path()
+              os.environ["HOME"] = app_storage_path()
+          except Exception:
+              pass
+
+          try:
+              import CommonClient
+              CommonClient.run_as_textclient()
+          except Exception:
+              err = traceback.format_exc()
+              print(err)
+              from kivy.app import App
+              from kivy.uix.label import Label
+              from kivy.uix.scrollview import ScrollView
+
+              class ErrorApp(App):
+                  def build(self):
+                      sv = ScrollView()
+                      sv.add_widget(Label(text=err, size_hint_y=None, text_size=(700, None)))
+                      return sv
+
+              ErrorApp().run()
+          PYEOF
+          cat > buildozer.spec << 'SPECEOF'
+          [app]
+          title = Archipelago
+          package.name = archipelago
+          package.domain = org.archipelago.unofficial
+          source.dir = .
+          source.include_exts = py,png,jpg,kv,atlas,json,yaml,yml,txt,apworld,ttf,md
+          source.include_patterns = Archipelago/*
+          version = 0.1
+          requirements = python3,kivy,websockets,colorama,pyyaml,jellyfish,schema,certifi,platformdirs,typing_extensions,jinja2,markupsafe,pillow,requests,urllib3,cymem,bsdiff4
+          orientation = portrait
+          android.permissions = INTERNET,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
+          android.api = 33
+          android.minapi = 24
+          android.archs = arm64-v8a
+          android.accept_sdk_license = True
+
+          [buildozer]
+          log_level = 2
+          warn_on_root = 1
+          SPECEOF
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev
+          pip install --upgrade pip buildozer "cython<3"
+
+      - name: APK bauen
+        run: buildozer -v android debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archipelago-apk
+          path: bin/*.apk
