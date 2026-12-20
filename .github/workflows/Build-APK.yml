@@ -112,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: archipelago-apk
-          path: bin/*.apk
+          path: "bin/*.apk"
  This is a basic workflow to help you get started with Actions
 
 name: CI
