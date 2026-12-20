@@ -6,23 +6,37 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - name: Check files
-        run: ls -la
       - name: Get Archipelago
         run: |
           git clone --depth 1 https://github.com/ArchipelagoMW/Archipelago.git Archipelago
           rm -rf Archipelago/.git Archipelago/WebHostLib Archipelago/docs Archipelago/test
-      - name: Build APK
-        id: buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
+      - uses: actions/setup-java@v4
         with:
-          command: buildozer android debug
-          buildozer_version: stable
-      - name: List result
-        run: ls -la bin
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev libltdl-dev
+          pip install --upgrade pip buildozer setuptools cython==0.29.34
+      - name: Build APK
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          buildozer -v android debug || {
+            echo "Erster Versuch fehlgeschlagen, installiere build-tools von Hand"
+            SDKM=$(find "$SDK" -name sdkmanager -type f | head -1)
+            echo "sdkmanager: $SDKM"
+            (yes || true) | "$SDKM" --sdk_root="$SDK" --licenses || true
+            (yes || true) | "$SDKM" --sdk_root="$SDK" "build-tools;34.0.0" || true
+            buildozer -v android debug
+          }
+          ls -la bin
       - uses: actions/upload-artifact@v4
         with:
           name: archipelago-apk
