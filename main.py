@@ -1,5 +1,4 @@
 import os
-import runpy
 import sys
 import traceback
 import types
@@ -24,7 +23,17 @@ sys.modules["ModuleUpdate"] = mu
 
 if __name__ == "__main__":
     try:
-        runpy.run_path(os.path.join(ap, "Launcher.py"), run_name="__main__")
+        # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
+        # Deshalb den Launcher importieren statt Launcher.py als Datei zu oeffnen.
+        import Launcher
+
+        Launcher.main(
+            {
+                "update_settings": False,
+                "Patch|Game|Component|url": None,
+                "args": (),
+            }
+        )
     except Exception:
         # Fehler sichtbar machen statt die App kommentarlos zu schliessen.
         traceback.print_exc()
