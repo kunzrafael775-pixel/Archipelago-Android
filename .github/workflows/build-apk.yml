@@ -1,0 +1,34 @@
+name: Build APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check files
+        run: ls -la
+      - name: Get Archipelago
+        run: |
+          git clone --depth 1 https://github.com/ArchipelagoMW/Archipelago.git Archipelago
+          rm -rf Archipelago/.git Archipelago/WebHostLib Archipelago/docs Archipelago/test
+      - name: Build APK
+        id: buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        with:
+          command: buildozer android debug
+          buildozer_version: stable
+      - name: List result
+        run: ls -la bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archipelago-apk
+          path: "bin/*.apk"
+          if-no-files-found: error
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "apk-${{ github.run_number }}" bin/*.apk --title "Archipelago APK ${{ github.run_number }}" --notes "Automatisch gebaut"
