@@ -25,16 +25,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev libltdl-dev
           pip install --upgrade pip buildozer setuptools cython==0.29.34
-      - name: Build APK
+      - name: Create signing key
         run: |
+          keytool -genkeypair -keystore "$HOME/release.keystore" -alias archipelago -keyalg RSA -keysize 2048 -validity 10000 -storepass archipelago123 -keypass archipelago123 -dname "CN=Archipelago Unofficial"
+          echo "P4A_RELEASE_KEYSTORE=$HOME/release.keystore" >> "$GITHUB_ENV"
+          echo "P4A_RELEASE_KEYALIAS=archipelago" >> "$GITHUB_ENV"
+          echo "P4A_RELEASE_KEYSTORE_PASSWD=archipelago123" >> "$GITHUB_ENV"
+          echo "P4A_RELEASE_KEYALIAS_PASSWD=archipelago123" >> "$GITHUB_ENV"
+      - name: Build release APK
+        run: |
+          sed -i '/^\[app\]/a android.release_artifact = apk' buildozer.spec
           SDK="$HOME/.buildozer/android/platform/android-sdk"
-          buildozer -v android debug || {
+          buildozer -v android release || {
             echo "Erster Versuch fehlgeschlagen, installiere build-tools von Hand"
             SDKM=$(find "$SDK" -name sdkmanager -type f | head -1)
             echo "sdkmanager: $SDKM"
             (yes || true) | "$SDKM" --sdk_root="$SDK" --licenses || true
             (yes || true) | "$SDKM" --sdk_root="$SDK" "build-tools;34.0.0" || true
-            buildozer -v android debug
+            buildozer -v android release
           }
           ls -la bin
       - uses: actions/upload-artifact@v4
@@ -45,4 +53,4 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "apk-${{ github.run_number }}" bin/*.apk --title "Archipelago APK ${{ github.run_number }}" --notes "Automatisch gebaut"
+        run: gh release create "apk-${{ github.run_number }}" bin/*.apk --title "Archipelago APK ${{ github.run_number }}" --notes "Release-Build, automatisch gebaut"
