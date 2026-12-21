@@ -128,6 +128,16 @@ except Exception:
 os.environ["AP_TEST_WORLDS"] = ",".join(_custom) if _custom else "generic"
 sys.modules.setdefault("pytest", types.ModuleType("pytest"))
 
+# Logdatei auf der SD-Karte, damit man sieht, wo das Laden haengt.
+try:
+    os.makedirs("/storage/emulated/0/Archipelago", exist_ok=True)
+    _log_file = open("/storage/emulated/0/Archipelago/log.txt", "a", buffering=1)
+    sys.stdout = _log_file
+    sys.stderr = _log_file
+    print("=== Archipelago Android start ===", flush=True)
+except Exception:
+    pass
+
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
