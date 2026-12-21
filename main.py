@@ -21,6 +21,20 @@ mu.confirm = lambda *a, **k: None
 mu.install_pkg_resources = lambda *a, **k: None
 sys.modules["ModuleUpdate"] = mu
 
+# Ordner auf der SD-Karte / im internen Speicher, damit Rafael eigene
+# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Archipelago
+os.environ["XDG_DATA_HOME"] = "/storage/emulated/0"
+for _folder in ("worlds", "Players", "output"):
+    try:
+        os.makedirs(os.path.join("/storage/emulated/0/Archipelago", _folder), exist_ok=True)
+    except Exception:
+        pass
+try:
+    from android.permissions import request_permissions, Permission
+    request_permissions([Permission.READ_EXTERNAL_STORAGE, Permission.WRITE_EXTERNAL_STORAGE])
+except Exception:
+    pass
+
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
