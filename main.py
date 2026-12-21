@@ -22,11 +22,11 @@ mu.install_pkg_resources = lambda *a, **k: None
 sys.modules["ModuleUpdate"] = mu
 
 # Ordner auf der SD-Karte / im internen Speicher, damit Rafael eigene
-# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Archipelago
-os.environ["XDG_DATA_HOME"] = "/storage/emulated/0"
+# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago
+os.environ["XDG_DATA_HOME"] = "/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files"
 for _folder in ("worlds", "Players", "output"):
     try:
-        os.makedirs(os.path.join("/storage/emulated/0/Archipelago", _folder), exist_ok=True)
+        os.makedirs(os.path.join("/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago", _folder), exist_ok=True)
     except Exception:
         pass
 try:
@@ -40,7 +40,7 @@ except Exception:
 # wenn pytest geladen ist; daher hier ein leerer Platzhalter.
 _custom = []
 try:
-    for _entry in os.listdir("/storage/emulated/0/Archipelago/worlds"):
+    for _entry in os.listdir("/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago/worlds"):
         if _entry.endswith(".apworld"):
             _custom.append(_entry[:-len(".apworld")])
 except Exception:
