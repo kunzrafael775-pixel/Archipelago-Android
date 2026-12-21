@@ -35,6 +35,19 @@ try:
 except Exception:
     pass
 
+# Nur eigene APWorlds von der SD-Karte laden, vorinstallierte ueberspringen,
+# damit der Launcher schnell startet. Archipelago filtert ueber AP_TEST_WORLDS,
+# wenn pytest geladen ist; daher hier ein leerer Platzhalter.
+_custom = []
+try:
+    for _entry in os.listdir("/storage/emulated/0/Archipelago/worlds"):
+        if _entry.endswith(".apworld"):
+            _custom.append(_entry[:-len(".apworld")])
+except Exception:
+    pass
+os.environ["AP_TEST_WORLDS"] = ",".join(_custom) if _custom else "generic"
+sys.modules.setdefault("pytest", types.ModuleType("pytest"))
+
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
