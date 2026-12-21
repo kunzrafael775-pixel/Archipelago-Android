@@ -22,11 +22,11 @@ mu.install_pkg_resources = lambda *a, **k: None
 sys.modules["ModuleUpdate"] = mu
 
 # Ordner auf der SD-Karte / im internen Speicher, damit Rafael eigene
-# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago
-os.environ["XDG_DATA_HOME"] = "/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files"
+# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Archipelago
+os.environ["XDG_DATA_HOME"] = "/storage/emulated/0"
 for _folder in ("worlds", "Players", "output"):
     try:
-        os.makedirs(os.path.join("/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago", _folder), exist_ok=True)
+        os.makedirs(os.path.join("/storage/emulated/0/Archipelago", _folder), exist_ok=True)
     except Exception:
         pass
 try:
@@ -40,13 +40,29 @@ except Exception:
 # wenn pytest geladen ist; daher hier ein leerer Platzhalter.
 _custom = []
 try:
-    for _entry in os.listdir("/storage/emulated/0/Android/data/org.archipelago.unofficial.archipelago/files/Archipelago/worlds"):
+    for _entry in os.listdir("/storage/emulated/0/Archipelago/worlds"):
         if _entry.endswith(".apworld"):
             _custom.append(_entry[:-len(".apworld")])
 except Exception:
     pass
 os.environ["AP_TEST_WORLDS"] = ",".join(_custom) if _custom else "generic"
 sys.modules.setdefault("pytest", types.ModuleType("pytest"))
+
+# Popup fuer "Alle Dateien verwalten", damit der Archipelago-Ordner
+# direkt auf der SD-Karte angelegt werden kann.
+try:
+    from jnius import autoclass
+    _Environment = autoclass("android.os.Environment")
+    if not _Environment.isExternalStorageManager():
+        _Intent = autoclass("android.content.Intent")
+        _Settings = autoclass("android.provider.Settings")
+        _Uri = autoclass("android.net.Uri")
+        _activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        _intent = _Intent(_Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+        _intent.setData(_Uri.parse("package:" + _activity.getPackageName()))
+        _activity.startActivity(_intent)
+except Exception:
+    pass
 
 if __name__ == "__main__":
     try:
