@@ -64,6 +64,32 @@ try:
 except Exception:
     pass
 
+# Wenn eine .apworld-Datei angetippt wurde: in den worlds-Ordner kopieren
+# und "APWorld successfully installed" anzeigen.
+try:
+    from jnius import autoclass
+    _activity = autoclass("org.kivy.android.PythonActivity").mActivity
+    _intent = _activity.getIntent()
+    _data = _intent.getData() if _intent else None
+    if _data is not None:
+        _name = str(_data.getLastPathSegment() or "world.apworld")
+        if not _name.endswith(".apworld"):
+            _name = _name + ".apworld"
+        _dest_dir = "/storage/emulated/0/Archipelago/worlds"
+        os.makedirs(_dest_dir, exist_ok=True)
+        _resolver = _activity.getContentResolver()
+        _stream = _resolver.openInputStream(_data)
+        with open(os.path.join(_dest_dir, os.path.basename(_name)), "wb") as _out:
+            while True:
+                _chunk = _stream.read(8192)
+                if not _chunk:
+                    break
+                _out.write(bytes(_chunk))
+        _Toast = autoclass("android.widget.Toast")
+        _Toast.makeText(_activity, os.path.basename(_name) + " successfully installed", _Toast.LENGTH_LONG).show()
+except Exception:
+    pass
+
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
