@@ -138,6 +138,15 @@ try:
 except Exception:
     pass
 
+# Worlds schon vor dem Launcher laden, damit die Loading-Sequenz
+# im Launcher uebersprungen wird und es direkt in den Launcher geht.
+try:
+    print("Preloading worlds...", flush=True)
+    import worlds  # noqa
+    print("Worlds preloaded", flush=True)
+except Exception:
+    traceback.print_exc()
+
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
