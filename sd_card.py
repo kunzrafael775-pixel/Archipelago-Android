@@ -14,6 +14,12 @@ import traceback
 import zipfile
 
 PICK_TREE_REQUEST = 4711
+# Unterordner im gewaehlten Archipelago-Ordner (pro Geraet gewaehlt:
+# auf dem Tablet z. B. im internen Hauptspeicher, auf dem Handy auf
+# der SD-Karte - die App erzwingt keinen Ort, SAF-Auswahl gilt pro
+# Geraet und wird nur auf diesem Geraet gespeichert).
+TREE_SUBFOLDERS = ("Players", "worlds", "output")
+DIRECTORY_MIME = "vnd.android.document/directory"
 _config_dir = None
 _install_thread = None
 _pending_install_uri = None
@@ -203,6 +209,70 @@ def _tree_children(resolver, tree_uri):
     return result
 
 
+def _children_of(resolver, tree_uri, parent_doc_id):
+    from jnius import autoclass
+    documents = autoclass("android.provider.DocumentsContract")
+    children_uri = documents.buildChildDocumentsUriUsingTree(
+        tree_uri, parent_doc_id)
+    cursor = resolver.query(children_uri, None, None, None, None)
+    result = []
+    if cursor is None:
+        return result
+    try:
+        id_idx = cursor.getColumnIndex("document_id")
+        name_idx = cursor.getColumnIndex("_display_name")
+        mime_idx = cursor.getColumnIndex("mime_type")
+        while cursor.moveToNext():
+            result.append((str(cursor.getString(id_idx)),
+                           str(cursor.getString(name_idx) or ""),
+                           str(cursor.getString(mime_idx) or "")))
+    finally:
+        cursor.close()
+    return result
+
+
+def _ensure_subfolder(resolver, tree_uri, name):
+    """Unterordner (Players/worlds/output) im gewaehlten Ordner
+    finden oder anlegen. Gibt die document_id zurueck oder None."""
+    from jnius import autoclass
+    documents = autoclass("android.provider.DocumentsContract")
+    for doc_id, child_name, mime in _tree_children(resolver, tree_uri):
+        if child_name == name and mime == DIRECTORY_MIME:
+            return doc_id
+    try:
+        tree_doc_id = documents.getTreeDocumentId(tree_uri)
+        parent_uri = documents.buildDocumentUriUsingTree(
+            tree_uri, tree_doc_id)
+        created = documents.createDocument(
+            resolver, parent_uri, DIRECTORY_MIME, name)
+        doc_id = documents.getDocumentId(created)
+        print(f"Unterordner im Archipelago-Ordner angelegt: {name}",
+              flush=True)
+        return str(doc_id)
+    except Exception:
+        print(f"Unterordner {name} konnte nicht angelegt werden",
+              flush=True)
+        traceback.print_exc()
+        return None
+
+
+def ensure_tree_subfolders():
+    """Players/worlds/output im gewaehlten Ordner anlegen (falls ein
+    Ordner gewaehlt ist). Fehler blockieren nichts."""
+    tree_uri_text = load_tree_uri()
+    if not tree_uri_text:
+        return {}
+    try:
+        from jnius import autoclass
+        resolver = _activity().getContentResolver()
+        tree_uri = autoclass("android.net.Uri").parse(tree_uri_text)
+        return {name: _ensure_subfolder(resolver, tree_uri, name)
+                for name in TREE_SUBFOLDERS}
+    except Exception:
+        traceback.print_exc()
+        return {}
+
+
 def mirror_to_cache(target_dir):
     """SAF-Ordner -> app-privater Cache. Laeuft im Hintergrund-Thread
     (WorldLoading), blockiert also nie den Hauptbildschirm.
@@ -227,7 +297,16 @@ def mirror_to_cache(target_dir):
         uri_cls = autoclass("android.net.Uri")
         documents = autoclass("android.provider.DocumentsContract")
         tree_uri = uri_cls.parse(tree_uri_text)
-        for doc_id, name, _mime in _tree_children(resolver, tree_uri):
+        for sub in TREE_SUBFOLDERS:
+            _ensure_subfolder(resolver, tree_uri, sub)
+        worlds_id = _ensure_subfolder(resolver, tree_uri, "worlds")
+        children = (_children_of(resolver, tree_uri, worlds_id)
+                    if worlds_id else [])
+        if not any(n.lower().endswith(".apworld")
+                   for _i, n, _m in children):
+            # Altbestand: APworlds direkt im gewaehlten Ordner.
+            children = children + _tree_children(resolver, tree_uri)
+        for doc_id, name, _mime in children:
             if not name.lower().endswith(".apworld"):
                 continue
             safe_name = os.path.basename(name)
@@ -268,6 +347,123 @@ def mirror_to_cache(target_dir):
         json.dump(mirrored, f)
     print(f"APworlds von SD-Karte gespiegelt: {mirrored}", flush=True)
     return mirrored
+
+
+def mirror_players_to_cache(target_dir):
+    """YAMLs aus dem Players-Unterordner in den App-Players-Ordner
+    spiegeln, damit Generate sie sieht. Einzeln, Fehler ueberspringen."""
+    os.makedirs(target_dir, exist_ok=True)
+    tree_uri_text = load_tree_uri()
+    if not tree_uri_text:
+        return []
+    copied = []
+    try:
+        from jnius import autoclass
+        resolver = _activity().getContentResolver()
+        uri_cls = autoclass("android.net.Uri")
+        documents = autoclass("android.provider.DocumentsContract")
+        tree_uri = uri_cls.parse(tree_uri_text)
+        players_id = _ensure_subfolder(resolver, tree_uri, "Players")
+        if not players_id:
+            return []
+        for doc_id, name, _mime in _children_of(
+                resolver, tree_uri, players_id):
+            if not name.lower().endswith((".yaml", ".yml")):
+                continue
+            safe_name = os.path.basename(name)
+            try:
+                doc_uri = documents.buildDocumentUriUsingTree(
+                    tree_uri, doc_id)
+                stream = resolver.openInputStream(doc_uri)
+                _copy_stream_to_file(
+                    stream, os.path.join(target_dir, safe_name))
+                copied.append(safe_name)
+            except Exception:
+                print(f"YAML konnte nicht geladen werden: {safe_name}",
+                      flush=True)
+                traceback.print_exc()
+    except Exception:
+        traceback.print_exc()
+    print(f"Player-YAMLs gespiegelt: {copied}", flush=True)
+    return copied
+
+
+def sync_output_to_tree(source_dir):
+    """Generierte Spiele aus dem App-output-Ordner in den
+    output-Unterordner des gewaehlten Ordners kopieren (nur neue/
+    geaenderte Dateien, per Manifest gemerkt)."""
+    try:
+        names = [n for n in os.listdir(source_dir)
+                 if os.path.isfile(os.path.join(source_dir, n))]
+    except Exception:
+        return []
+    if not names or not load_tree_uri():
+        return []
+    manifest_path = os.path.join(private_dir(), ".output_synced.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            synced = json.load(f)
+    except Exception:
+        synced = {}
+    todo = []
+    for name in names:
+        path = os.path.join(source_dir, name)
+        stamp = f"{os.path.getsize(path)}:{int(os.path.getmtime(path))}"
+        if synced.get(name) != stamp:
+            todo.append((name, path, stamp))
+    if not todo:
+        return []
+    copied = []
+    try:
+        from jnius import autoclass
+        resolver = _activity().getContentResolver()
+        uri_cls = autoclass("android.net.Uri")
+        documents = autoclass("android.provider.DocumentsContract")
+        tree_uri = uri_cls.parse(load_tree_uri())
+        output_id = _ensure_subfolder(resolver, tree_uri, "output")
+        if not output_id:
+            return []
+        existing = {n: i for i, n, _m in _children_of(
+            resolver, tree_uri, output_id)}
+        for name, path, stamp in todo:
+            try:
+                if name in existing:
+                    old_uri = documents.buildDocumentUriUsingTree(
+                        tree_uri, existing[name])
+                    documents.deleteDocument(resolver, old_uri)
+                parent_uri = documents.buildDocumentUriUsingTree(
+                    tree_uri, output_id)
+                dest_uri = documents.createDocument(
+                    resolver, parent_uri, "application/octet-stream", name)
+                file_input = autoclass("java.io.FileInputStream")
+                channels = autoclass("java.nio.channels.Channels")
+                byte_buffer = autoclass("java.nio.ByteBuffer")
+                in_stream = file_input(path)
+                out_stream = resolver.openOutputStream(dest_uri, "wt")
+                try:
+                    in_channel = channels.newChannel(in_stream)
+                    out_channel = channels.newChannel(out_stream)
+                    buffer = byte_buffer.allocate(65536)
+                    while in_channel.read(buffer) != -1:
+                        buffer.flip()
+                        while buffer.hasRemaining():
+                            out_channel.write(buffer)
+                        buffer.clear()
+                finally:
+                    in_stream.close()
+                    out_stream.close()
+                synced[name] = stamp
+                copied.append(name)
+            except Exception:
+                print(f"Output-Datei nicht kopiert: {name}", flush=True)
+                traceback.print_exc()
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(synced, f)
+    except Exception:
+        traceback.print_exc()
+    if copied:
+        print(f"Output in gewaehlten Ordner kopiert: {copied}", flush=True)
+    return copied
 
 
 def export_log_to_tree(log_path=None):
@@ -342,13 +538,19 @@ def _install_into_tree(source_uri):
     name = os.path.basename(name)
     if not name.lower().endswith(".apworld"):
         name += ".apworld"
+    # In den worlds-Unterordner installieren (Players/worlds/output
+    # werden angelegt, falls sie noch fehlen).
+    for sub in TREE_SUBFOLDERS:
+        _ensure_subfolder(resolver, tree_uri, sub)
+    worlds_id = _ensure_subfolder(resolver, tree_uri, "worlds")
+    parent_id = worlds_id or documents.getTreeDocumentId(tree_uri)
     # Gleichnamige alte Datei ersetzen statt "name (1).apworld" zu erzeugen.
-    for doc_id, child_name, _mime in _tree_children(resolver, tree_uri):
+    for doc_id, child_name, _mime in _children_of(
+            resolver, tree_uri, parent_id):
         if child_name == name:
             old_uri = documents.buildDocumentUriUsingTree(tree_uri, doc_id)
             documents.deleteDocument(resolver, old_uri)
-    tree_doc_id = documents.getTreeDocumentId(tree_uri)
-    parent_uri = documents.buildDocumentUriUsingTree(tree_uri, tree_doc_id)
+    parent_uri = documents.buildDocumentUriUsingTree(tree_uri, parent_id)
     dest_uri = documents.createDocument(
         resolver, parent_uri, "application/octet-stream", name)
     stream = resolver.openInputStream(source_uri)
@@ -380,7 +582,7 @@ def _install_into_tree(source_uri):
         out_stream.close()
         os.remove(tmp_path)
     toast(name + " successfully installed")
-    print(f"APworld auf SD-Karte installiert: {name}", flush=True)
+    print(f"APworld in worlds-Ordner installiert: {name}", flush=True)
 
 
 def _install_worker(source_uri):
@@ -420,7 +622,7 @@ def _on_activity_result(request_code, result_code, intent):
     if request_code != PICK_TREE_REQUEST:
         return
     if result_code != -1 or intent is None:  # RESULT_OK = -1
-        toast("Kein SD-Karten-Ordner ausgewaehlt. "
+        toast("Kein Archipelago-Ordner ausgewaehlt. "
               "Beim naechsten Start wirst du wieder gefragt.")
         return
     try:
@@ -438,11 +640,11 @@ def _on_activity_result(request_code, result_code, intent):
                 target=_install_worker, args=(source,),
                 name="APWorldInstall", daemon=True)
             _install_thread.start()
-            toast("SD-Karten-Ordner gespeichert. APworld wird installiert; "
-                  "bitte App danach neu starten.")
+            toast("Archipelago-Ordner gespeichert. APworld wird "
+                  "installiert; bitte App danach neu starten.")
         else:
-            toast("SD-Karten-Ordner gespeichert. Bitte App neu starten, "
-                  "damit deine APworlds geladen werden.")
+            toast("Archipelago-Ordner gespeichert. Bitte App neu "
+                  "starten, damit deine APworlds geladen werden.")
     except Exception:
         traceback.print_exc()
         toast("SD-Karten-Berechtigung konnte nicht gespeichert werden")
