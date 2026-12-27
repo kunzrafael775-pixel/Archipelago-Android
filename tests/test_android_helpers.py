@@ -1,0 +1,74 @@
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import background_loading
+import sd_card
+
+
+def make_apworld(path, manifest=True):
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("__init__.py", "")
+        if manifest:
+            zf.writestr("archipelago.json", "{}")
+
+
+class ValidateTest(unittest.TestCase):
+    def test_valid(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.apworld")
+            make_apworld(p)
+            self.assertTrue(sd_card.validate_apworld(p)[0])
+
+    def test_corrupt_is_rejected_individually(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bad.apworld")
+            with open(p, "wb") as f:
+                f.write(b"not a zip")
+            ok, reason = sd_card.validate_apworld(p)
+            self.assertFalse(ok)
+            self.assertTrue(reason)
+
+    def test_empty_zip_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "empty.apworld")
+            with zipfile.ZipFile(p, "w"):
+                pass
+            self.assertFalse(sd_card.validate_apworld(p)[0])
+
+
+class FilterTest(unittest.TestCase):
+    def test_no_test_worlds_filter(self):
+        os.environ["AP_TEST_WORLDS"] = "generic"
+        background_loading.ensure_no_world_filter()
+        self.assertNotIn("AP_TEST_WORLDS", os.environ)
+
+
+class MirrorWithoutTreeTest(unittest.TestCase):
+    def test_no_tree_means_no_custom_worlds_but_no_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            sd_card._config_dir = d
+            target = os.path.join(d, "worlds")
+            self.assertEqual(sd_card.mirror_to_cache(target), [])
+            self.assertTrue(os.path.isdir(target))
+
+
+class ImportHookTest(unittest.TestCase):
+    def test_hook_runs_once_before_worlds(self):
+        calls = []
+        hook = background_loading._WorldsImportHook(lambda: calls.append(1))
+        self.assertIsNone(hook.find_spec("something_else"))
+        self.assertEqual(calls, [])
+        # worlds gibt es hier nicht; Hook darf trotzdem nicht crashen
+        # und muss genau einmal laufen.
+        hook.find_spec("worlds")
+        hook.find_spec("worlds")
+        self.assertEqual(calls, [1])
+
+
+if __name__ == "__main__":
+    unittest.main()
