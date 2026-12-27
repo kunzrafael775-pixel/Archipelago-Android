@@ -243,7 +243,7 @@ def show_main_screen_first():
                     state = {"hint": hint, "start": time.monotonic(),
                              "finished": False, "queued_text_client": False,
                              "wrapped": False, "tiles": False,
-                             "recovery_tried": False}
+                             "recovery_tried": False, "checks": 0}
 
                     def _wrap_finish(app):
                         if state["wrapped"] or app is None:
@@ -274,6 +274,22 @@ def show_main_screen_first():
                     def _check(dt):
                         from kivy.app import App
                         app = App.get_running_app()
+                        # Generierte Spiele regelmaessig in den
+                        # output-Unterordner des gewaehlten Ordners
+                        # kopieren (Hintergrund-Thread, ca. alle 30s).
+                        state["checks"] += 1
+                        if state["checks"] % 60 == 0:
+                            def _sync_output():
+                                try:
+                                    import sd_card
+                                    import Utils
+                                    sd_card.sync_output_to_tree(
+                                        Utils.user_path("output"))
+                                except Exception:
+                                    traceback.print_exc()
+                            threading.Thread(
+                                target=_sync_output, name="OutputSync",
+                                daemon=True).start()
                         if app is None:
                             return True
                         _wrap_finish(app)
