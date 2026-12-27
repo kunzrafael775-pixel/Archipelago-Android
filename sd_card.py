@@ -37,6 +37,30 @@ def private_dir():
     return _config_dir
 
 
+def external_dir():
+    """Von aussen erreichbarer App-Ordner:
+    Android/data/org.archipelago.unofficial.archipelago/files/
+    (im Dateimanager sichtbar, anders als der app-private Ordner)."""
+    try:
+        ext = _activity().getExternalFilesDir(None)
+        if ext is not None:
+            path = str(ext.getAbsolutePath())
+            os.makedirs(path, exist_ok=True)
+            return path
+    except Exception:
+        pass
+    return None
+
+
+def log_file_path():
+    """log.txt dorthin, wo Rafael sie auch findet: bevorzugt in den
+    externen App-Ordner, sonst app-privat. Zusaetzlich wird sie bei
+    einem Ladefehler in den gewaehlten SD-Karten-Ordner kopiert
+    (export_log_to_tree)."""
+    base = external_dir() or private_dir()
+    return os.path.join(base, "log.txt")
+
+
 def _config_path():
     return os.path.join(private_dir(), "sd_card.json")
 
@@ -73,19 +97,67 @@ def toast(text):
 
 
 def validate_apworld(path):
-    """(ok, grund). Nur echte Zip-Dateien duerfen zum Weltlader,
-    sonst wuerde eine kaputte .apworld den ganzen Import abbrechen."""
+    """(ok, grund). Streng pruefen, BEVOR die Datei zum Weltlader darf:
+    Upstream bricht bei einer APworld ohne lesbares Manifest
+    (archipelago.json mit game/compatible_version) den GESAMTEN
+    worlds-Import ab (InvalidDataError wird erneut geworfen bzw.
+    sys.exit) - dann laedt gar kein Game, auch kein offizielles.
+    Deshalb hier dieselben Bedingungen pruefen und eine kaputte
+    APworld einzeln ueberspringen."""
     try:
         with zipfile.ZipFile(path) as zf:
             names = zf.namelist()
             if not names:
                 return False, "leere Zip-Datei"
-            if "archipelago.json" not in names:
-                print(f"Warnung: {os.path.basename(path)} hat keine "
-                      "archipelago.json", flush=True)
+            if "__init__.py" not in names and "__init__.pyc" not in names:
+                return False, "kein __init__.py im Wurzelverzeichnis"
+            manifest_name = None
+            for name in names:
+                if name == "archipelago.json" or name.endswith("/archipelago.json"):
+                    manifest_name = name
+                    break
+            if manifest_name is None:
+                return False, "keine archipelago.json (Manifest fehlt)"
+            try:
+                manifest = json.loads(zf.read(manifest_name))
+            except Exception as exc:
+                return False, f"archipelago.json nicht lesbar: {exc}"
+            if not manifest.get("game"):
+                return False, "archipelago.json ohne game-Eintrag"
+            compatible = manifest.get("compatible_version")
+            if compatible is None:
+                return False, "archipelago.json ohne compatible_version"
+            if compatible > 7:
+                return False, (f"compatible_version {compatible} zu neu "
+                               "fuer diese Archipelago-Version")
         return True, ""
     except Exception as exc:
         return False, str(exc)
+
+
+def clean_invalid_cache(target_dir):
+    """Ungueltige .apworld-Dateien aus dem Cache entfernen, damit ein
+    alter kaputter Stand nicht jeden Start erneut abbricht.
+    Gibt die Liste der entfernten Dateinamen zurueck."""
+    removed = []
+    try:
+        entries = os.listdir(target_dir)
+    except Exception:
+        return removed
+    for name in entries:
+        if not name.lower().endswith(".apworld"):
+            continue
+        path = os.path.join(target_dir, name)
+        ok, reason = validate_apworld(path)
+        if not ok:
+            print(f"Ungueltige APworld aus Cache entfernt: {name}: {reason}",
+                  flush=True)
+            try:
+                os.remove(path)
+                removed.append(name)
+            except Exception:
+                pass
+    return removed
 
 
 def _copy_stream_to_file(stream, dest):
@@ -196,6 +268,55 @@ def mirror_to_cache(target_dir):
         json.dump(mirrored, f)
     print(f"APworlds von SD-Karte gespiegelt: {mirrored}", flush=True)
     return mirrored
+
+
+def export_log_to_tree(log_path=None):
+    """log.txt in den per SAF gewaehlten Ordner auf der SD-Karte
+    kopieren, damit Rafael sie dort findet und senden kann.
+    Laeuft im Hintergrund-Thread, Fehler werden nur geloggt."""
+    try:
+        log_path = log_path or log_file_path()
+        if not os.path.isfile(log_path):
+            return False
+        tree_uri_text = load_tree_uri()
+        if not tree_uri_text:
+            return False
+        from jnius import autoclass
+        activity = _activity()
+        resolver = activity.getContentResolver()
+        uri_cls = autoclass("android.net.Uri")
+        documents = autoclass("android.provider.DocumentsContract")
+        tree_uri = uri_cls.parse(tree_uri_text)
+        for doc_id, child_name, _mime in _tree_children(resolver, tree_uri):
+            if child_name == "log.txt":
+                old_uri = documents.buildDocumentUriUsingTree(tree_uri, doc_id)
+                documents.deleteDocument(resolver, old_uri)
+        tree_doc_id = documents.getTreeDocumentId(tree_uri)
+        parent_uri = documents.buildDocumentUriUsingTree(tree_uri, tree_doc_id)
+        dest_uri = documents.createDocument(
+            resolver, parent_uri, "text/plain", "log.txt")
+        file_input = autoclass("java.io.FileInputStream")
+        channels = autoclass("java.nio.channels.Channels")
+        byte_buffer = autoclass("java.nio.ByteBuffer")
+        in_stream = file_input(log_path)
+        out_stream = resolver.openOutputStream(dest_uri, "wt")
+        try:
+            in_channel = channels.newChannel(in_stream)
+            out_channel = channels.newChannel(out_stream)
+            buffer = byte_buffer.allocate(65536)
+            while in_channel.read(buffer) != -1:
+                buffer.flip()
+                while buffer.hasRemaining():
+                    out_channel.write(buffer)
+                buffer.clear()
+        finally:
+            in_stream.close()
+            out_stream.close()
+        print("log.txt in SD-Karten-Ordner kopiert", flush=True)
+        return True
+    except Exception:
+        traceback.print_exc()
+        return False
 
 
 def _install_into_tree(source_uri):
