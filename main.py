@@ -35,8 +35,11 @@ import sd_card
 os.environ["XDG_DATA_HOME"] = sd_card.private_dir()
 
 try:
-    _log_file = open(os.path.join(sd_card.private_dir(), "log.txt"),
-                     "a", buffering=1)
+    # log.txt in den externen App-Ordner (Android/data/.../files/),
+    # NICHT in den app-privaten Ordner: dort kommt Rafael ohne Root
+    # nicht heran. Bei Ladefehlern wird sie zusaetzlich in den
+    # gewaehlten SD-Karten-Ordner kopiert.
+    _log_file = open(sd_card.log_file_path(), "a", buffering=1)
     sys.stdout = _log_file
     sys.stderr = _log_file
     print("=== Archipelago Android start ===", flush=True)
@@ -64,6 +67,9 @@ def _mirror_sd_worlds():
                               args=(target,), name="SDMirror", daemon=True)
     mirror.start()
     mirror.join(30)
+    # Auch bei Zeitueberschreitung: kaputte APworlds aus dem Cache
+    # nehmen, sonst bricht eine einzige den ganzen worlds-Import ab.
+    sd_card.clean_invalid_cache(target)
     if mirror.is_alive():
         print("SD-Spiegelung dauert zu lange, lade offizielle Games weiter",
               flush=True)
