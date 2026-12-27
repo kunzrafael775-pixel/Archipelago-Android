@@ -6,6 +6,7 @@ import types
 base = os.path.dirname(os.path.abspath(__file__))
 ap = os.path.join(base, "Archipelago")
 sys.path.insert(0, ap)
+sys.path.insert(0, base)
 os.chdir(ap)
 
 # ModuleUpdate prueft die Python-Version und installiert Pakete per pip.
@@ -21,136 +22,55 @@ mu.confirm = lambda *a, **k: None
 mu.install_pkg_resources = lambda *a, **k: None
 sys.modules["ModuleUpdate"] = mu
 
-# Ordner auf der SD-Karte / im internen Speicher, damit Rafael eigene
-# .apworld-Dateien und YAMLs ablegen kann: /storage/emulated/0/Archipelago
-os.environ["XDG_DATA_HOME"] = "/storage/emulated/0"
+# Neue Logik liegt in Extra-Dateien: sd_card.py (echte SD-Karte per
+# Storage Access Framework) und background_loading.py (Hauptbildschirm
+# sofort, Worlds im Hintergrund). Siehe README_SD_CARD.md.
+import background_loading
+import sd_card
 
-# Popup fuer "Alle Dateien verwalten", damit der Archipelago-Ordner
-# direkt auf der SD-Karte angelegt werden kann. Das muss vor dem
-# Anlegen der Ordner und vor dem Installieren einer .apworld passieren.
-try:
-    from jnius import autoclass
-    _Environment = autoclass("android.os.Environment")
-    if not _Environment.isExternalStorageManager():
-        _Intent = autoclass("android.content.Intent")
-        _Settings = autoclass("android.provider.Settings")
-        _Uri = autoclass("android.net.Uri")
-        _activity = autoclass("org.kivy.android.PythonActivity").mActivity
-        _intent = _Intent(_Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-        _intent.setData(_Uri.parse("package:" + _activity.getPackageName()))
-        _activity.startActivity(_intent)
-except Exception:
-    pass
+# App-privater Ordner fuer Config, Cache-Spiegel der APworlds, Players,
+# output und Log. Die .apworld-Dateien selbst liegen auf der SD-Karte
+# im per SAF ausgewaehlten Ordner, nicht hier und nicht fest in
+# /storage/emulated/0 (das waere der interne gemeinsame Speicher).
+os.environ["XDG_DATA_HOME"] = sd_card.private_dir()
 
-for _folder in ("worlds", "Players", "output"):
-    try:
-        os.makedirs(os.path.join("/storage/emulated/0/Archipelago", _folder), exist_ok=True)
-    except Exception:
-        pass
 try:
-    from android.permissions import request_permissions, Permission
-    request_permissions([Permission.READ_EXTERNAL_STORAGE, Permission.WRITE_EXTERNAL_STORAGE])
-except Exception:
-    pass
-
-# Wenn eine .apworld-Datei angetippt wurde: in den worlds-Ordner kopieren
-# und "Dateiname.apworld successfully installed" anzeigen. Das passiert vor
-# dem Einlesen der eigenen APWorlds weiter unten, damit die neue Welt
-# direkt in diesem Start im Launcher auftaucht.
-# Hinweis: Java-InputStream hat kein read(int); kopiert wird daher ueber
-# java.nio-Channels mit ByteBuffer.
-try:
-    from jnius import autoclass
-    _activity = autoclass("org.kivy.android.PythonActivity").mActivity
-    _intent = _activity.getIntent()
-    _data = _intent.getData() if _intent else None
-    if _data is not None:
-        _resolver = _activity.getContentResolver()
-        _name = None
-        try:
-            _cursor = _resolver.query(_data, None, None, None, None)
-            if _cursor is not None and _cursor.moveToFirst():
-                _idx = _cursor.getColumnIndex("_display_name")
-                if _idx >= 0:
-                    _name = str(_cursor.getString(_idx) or "") or None
-            if _cursor is not None:
-                _cursor.close()
-        except Exception:
-            _name = None
-        if not _name:
-            _name = str(_data.getLastPathSegment() or "world.apworld")
-        _name = os.path.basename(_name)
-        if not _name.endswith(".apworld"):
-            _name = _name + ".apworld"
-        _dest_dir = "/storage/emulated/0/Archipelago/worlds"
-        os.makedirs(_dest_dir, exist_ok=True)
-        _stream = _resolver.openInputStream(_data)
-        _Channels = autoclass("java.nio.channels.Channels")
-        _ByteBuffer = autoclass("java.nio.ByteBuffer")
-        _FileOutputStream = autoclass("java.io.FileOutputStream")
-        _in_channel = _Channels.newChannel(_stream)
-        _out_stream = _FileOutputStream(os.path.join(_dest_dir, _name))
-        _out_channel = _out_stream.getChannel()
-        _buffer = _ByteBuffer.allocate(8192)
-        while _in_channel.read(_buffer) != -1:
-            _buffer.flip()
-            while _buffer.hasRemaining():
-                _out_channel.write(_buffer)
-            _buffer.clear()
-        _out_stream.close()
-        _stream.close()
-        _Toast = autoclass("android.widget.Toast")
-        _Toast.makeText(_activity, _name + " successfully installed", _Toast.LENGTH_LONG).show()
-except Exception as _install_error:
-    traceback.print_exc()
-    try:
-        from jnius import autoclass
-        _activity = autoclass("org.kivy.android.PythonActivity").mActivity
-        _Toast = autoclass("android.widget.Toast")
-        _Toast.makeText(
-            _activity,
-            "APWorld install failed: " + str(_install_error),
-            _Toast.LENGTH_LONG,
-        ).show()
-    except Exception:
-        pass
-
-# Nur eigene APWorlds von der SD-Karte laden, vorinstallierte ueberspringen,
-# damit der Launcher schnell startet. Archipelago filtert ueber AP_TEST_WORLDS,
-# wenn pytest geladen ist; daher hier ein leerer Platzhalter.
-_custom = []
-try:
-    for _entry in os.listdir("/storage/emulated/0/Archipelago/worlds"):
-        if _entry.endswith(".apworld"):
-            _custom.append(_entry[:-len(".apworld")])
-except Exception:
-    pass
-os.environ["AP_TEST_WORLDS"] = ",".join(_custom) if _custom else "generic"
-sys.modules.setdefault("pytest", types.ModuleType("pytest"))
-
-# Logdatei auf der SD-Karte, damit man sieht, wo das Laden haengt.
-try:
-    os.makedirs("/storage/emulated/0/Archipelago", exist_ok=True)
-    _log_file = open("/storage/emulated/0/Archipelago/log.txt", "a", buffering=1)
+    _log_file = open(os.path.join(sd_card.private_dir(), "log.txt"),
+                     "a", buffering=1)
     sys.stdout = _log_file
     sys.stderr = _log_file
     print("=== Archipelago Android start ===", flush=True)
 except Exception:
     pass
 
-# Worlds schon vor dem Launcher laden, damit die Loading-Sequenz
-# im Launcher uebersprungen wird und es direkt in den Launcher geht.
-try:
-    print("Preloading worlds...", flush=True)
-    import worlds  # noqa
-    print("Worlds preloaded", flush=True)
-except Exception:
-    traceback.print_exc()
+# Kein AP_TEST_WORLDS-Filter: offizielle Games UND eigene APworlds laden.
+background_loading.ensure_no_world_filter()
+
+
+def _mirror_sd_worlds():
+    # Laeuft im WorldLoading-Hintergrundthread, kurz bevor der
+    # unveraenderte Archipelago-Weltlader "worlds" importiert.
+    sd_card.wait_for_install()
+    import Utils
+    if Utils.user_path() != Utils.local_path():
+        target = Utils.user_path("worlds")
+    else:
+        target = Utils.user_path("custom_worlds")
+    print(f"APworld-Cache: {target}", flush=True)
+    sd_card.mirror_to_cache(target)
+
+
+background_loading.install_worlds_hook(_mirror_sd_worlds)
+background_loading.show_main_screen_first()
+sd_card.prepare()
 
 if __name__ == "__main__":
     try:
         # In der APK liegen die Archipelago-Dateien als .pyc vor, nicht als .py.
         # Deshalb den Launcher importieren statt Launcher.py als Datei zu oeffnen.
+        # Der Launcher zeigt sofort den Hauptbildschirm und laedt die
+        # Worlds in seinem WorldLoading-Thread im Hintergrund; danach
+        # aktualisiert er die Game-Liste per Clock.schedule_once.
         import Launcher
 
         Launcher.main(
