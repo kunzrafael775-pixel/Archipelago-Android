@@ -70,6 +70,12 @@ def _mirror_sd_worlds():
     # Auch bei Zeitueberschreitung: kaputte APworlds aus dem Cache
     # nehmen, sonst bricht eine einzige den ganzen worlds-Import ab.
     sd_card.clean_invalid_cache(target)
+    # Player-YAMLs aus dem Players-Unterordner des gewaehlten
+    # Archipelago-Ordners spiegeln, damit Generate sie sieht.
+    try:
+        sd_card.mirror_players_to_cache(Utils.user_path("Players"))
+    except Exception:
+        traceback.print_exc()
     if mirror.is_alive():
         print("SD-Spiegelung dauert zu lange, lade offizielle Games weiter",
               flush=True)
