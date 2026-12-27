@@ -71,15 +71,18 @@
 - Nach der ersten Ordnerauswahl ist ein Neustart noetig, weil das
   Hintergrundladen da schon laeuft. Das ist Absicht, damit der Start
   nicht blockiert.
-- `Players`-YAMLs, `output` und das Log (`log.txt`) liegen jetzt im
-  app-privaten Ordner, nicht auf der SD-Karte. Nur die APworlds sind
-  auf der Karte. Das Log ist dadurch nicht mehr so leicht zu senden;
-  bei Problemen bitte trotzdem melden, was auf dem Bildschirm steht.
+- `Players`-YAMLs und `output` liegen im app-privaten Ordner. Das
+  Log (`log.txt`) liegt dagegen im externen App-Ordner
+  `Android/data/org.archipelago.unofficial.archipelago/files/` und
+  wird bei einem Ladefehler zusaetzlich in den gewaehlten
+  SD-Karten-Ordner kopiert, damit es gefunden und gesendet werden
+  kann. Die eigentliche Fehlermeldung steht ausserdem direkt oben in
+  der App.
 - Wird die SD-Karte entfernt oder die Berechtigung entzogen, laden nur
   die offiziellen Games; der Fehler steht im Log.
 - Der Build-Workflow (`.github/workflows/build-apk.yml`) kann von Bo
   nicht gestartet und nicht geaendert werden (fehlende
   Workflow-Berechtigung). Manuell starten: GitHub > Archipelago-Android
   > Actions > Build APK > Run workflow. Die sichtbare Version bleibt
-  0.6.8, nur die interne Versionsnummer steigt (1011), und der
+  0.6.8, nur die interne Versionsnummer steigt (1013), und der
   APK-Dateiname behaelt `arm64-v8a`.
