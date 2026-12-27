@@ -71,6 +71,20 @@ class ValidateManifestTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(good))
 
 
+class TreeSubfoldersTest(unittest.TestCase):
+    def test_players_worlds_output(self):
+        self.assertEqual(sd_card.TREE_SUBFOLDERS,
+                         ("Players", "worlds", "output"))
+
+    def test_no_tree_no_subfolders_no_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            sd_card._config_dir = d
+            self.assertEqual(sd_card.ensure_tree_subfolders(), {})
+            self.assertEqual(sd_card.mirror_players_to_cache(
+                os.path.join(d, "Players")), [])
+            self.assertEqual(sd_card.sync_output_to_tree(d), [])
+
+
 class ErrorFormatTest(unittest.TestCase):
     def test_error_is_shown_not_log_hint(self):
         text = background_loading.format_error(
