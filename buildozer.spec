@@ -6,7 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,yaml,yml,txt,apworld,ttf,md
 source.include_patterns = Archipelago/*,sd_card.py,background_loading.py
 version = 0.6.8
-android.numeric_version = 1012
+android.numeric_version = 1013
 requirements = python3,android,kivy==2.3.1,kivymd==2.0.0,websockets,colorama,pyyaml,jellyfish,schema,certifi,platformdirs,typing_extensions,jinja2,markupsafe,pillow,requests,urllib3,cymem,bsdiff4,pathspec,orjson,materialyoucolor==3.0.4,materialshapes,asynckivy==0.6.4,asyncgui==0.6.3,exceptiongroup,pycairo
 orientation = portrait
 android.permissions = INTERNET
