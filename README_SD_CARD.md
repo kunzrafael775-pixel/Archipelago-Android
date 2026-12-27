@@ -49,6 +49,28 @@
   Android-Einstellungen unter Apps > Archipelago jederzeit entzogen
   werden. Danach fragt die App beim naechsten Start erneut.
 
+## Ordner pro Geraet: Tablet intern, Handy SD-Karte
+
+Die App erzwingt keinen Ort. Die Ordnerauswahl gilt pro Geraet und
+wird nur auf diesem Geraet gespeichert:
+
+- **Tablet:** Waehle im Systemdialog einen `Archipelago`-Ordner im
+  internen Hauptspeicher.
+- **Handy:** Waehle im Systemdialog einen `Archipelago`-Ordner auf
+  der eingelegten SD-Karte.
+
+In dem gewaehlten Ordner legt die App die Unterordner `Players`
+(YAMLs), `worlds` (APworlds) und `output` (generierte Spiele) an und
+benutzt sie: APworlds werden aus `worlds` geladen und dorthin
+installiert, YAMLs aus `Players` werden fuer Generate gespiegelt,
+generierte Spiele werden aus dem App-Ordner nach `output` kopiert
+(ca. alle 30 Sekunden, solange die App offen ist). APworlds, die
+noch direkt im gewaehlten Ordner liegen (Altbestand), werden weiter
+mitgeladen. Ehrliche Grenze: Archipelago selbst liest/schreibt nur
+mit echten Dateipfaden, deshalb sind `Players`/`output` Spiegel-
+Kopien - eine YAML, die du in der App aenderst, wird nicht
+automatisch zurueck in den `Players`-Ordner geschrieben.
+
 ## Erste Einrichtung
 
 1. App starten. Der Hauptbildschirm erscheint sofort, die offiziellen
