@@ -14,7 +14,8 @@ def make_apworld(path, manifest=True):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("__init__.py", "")
         if manifest:
-            zf.writestr("archipelago.json", "{}")
+            zf.writestr("archipelago.json",
+                        '{"game": "Test", "compatible_version": 7}')
 
 
 class ValidateTest(unittest.TestCase):
@@ -39,6 +40,44 @@ class ValidateTest(unittest.TestCase):
             with zipfile.ZipFile(p, "w"):
                 pass
             self.assertFalse(sd_card.validate_apworld(p)[0])
+
+
+class ValidateManifestTest(unittest.TestCase):
+    def test_missing_manifest_rejected(self):
+        # Upstream wuerde sonst den ganzen worlds-Import abbrechen.
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.apworld")
+            make_apworld(p, manifest=False)
+            ok, reason = sd_card.validate_apworld(p)
+            self.assertFalse(ok)
+            self.assertIn("archipelago.json", reason)
+
+    def test_manifest_without_game_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.apworld")
+            with zipfile.ZipFile(p, "w") as zf:
+                zf.writestr("__init__.py", "")
+                zf.writestr("archipelago.json", "{}")
+            self.assertFalse(sd_card.validate_apworld(p)[0])
+
+    def test_clean_invalid_cache_removes_only_bad(self):
+        with tempfile.TemporaryDirectory() as d:
+            good = os.path.join(d, "good.apworld")
+            bad = os.path.join(d, "bad.apworld")
+            make_apworld(good)
+            make_apworld(bad, manifest=False)
+            removed = sd_card.clean_invalid_cache(d)
+            self.assertEqual(removed, ["bad.apworld"])
+            self.assertTrue(os.path.isfile(good))
+
+
+class ErrorFormatTest(unittest.TestCase):
+    def test_error_is_shown_not_log_hint(self):
+        text = background_loading.format_error(
+            ValueError, ValueError("kaputte World xyz"))
+        self.assertIn("ValueError", text)
+        self.assertIn("kaputte World xyz", text)
+        self.assertNotIn("log.txt senden", text)
 
 
 class FilterTest(unittest.TestCase):
