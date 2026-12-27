@@ -51,15 +51,29 @@ def _mirror_sd_worlds():
     # Laeuft im WorldLoading-Hintergrundthread, kurz bevor der
     # unveraenderte Archipelago-Weltlader "worlds" importiert.
     sd_card.wait_for_install()
+    import threading
     import Utils
     if Utils.user_path() != Utils.local_path():
         target = Utils.user_path("worlds")
     else:
         target = Utils.user_path("custom_worlds")
     print(f"APworld-Cache: {target}", flush=True)
-    sd_card.mirror_to_cache(target)
+    # Spiegelung darf die offiziellen Games nicht ewig blockieren:
+    # nach 30s geht es ohne (noch nicht kopierte) eigene APworlds weiter.
+    mirror = threading.Thread(target=sd_card.mirror_to_cache,
+                              args=(target,), name="SDMirror", daemon=True)
+    mirror.start()
+    mirror.join(30)
+    if mirror.is_alive():
+        print("SD-Spiegelung dauert zu lange, lade offizielle Games weiter",
+              flush=True)
 
 
+try:
+    import faulthandler
+    faulthandler.dump_traceback_later(180, repeat=True, file=_log_file)
+except Exception:
+    pass
 background_loading.install_worlds_hook(_mirror_sd_worlds)
 background_loading.show_main_screen_first()
 sd_card.prepare()
