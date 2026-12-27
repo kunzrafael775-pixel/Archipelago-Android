@@ -72,3 +72,12 @@ class ImportHookTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EarlyTilesTest(unittest.TestCase):
+    def test_text_client_tile_exists_immediately(self):
+        self.assertIn("Text Client", background_loading.CORE_TILES)
+
+    def test_hint_shows_progress(self):
+        self.assertIn("42s", background_loading.format_hint(42.9, "oot"))
+        self.assertIn("oot", background_loading.format_hint(42.9, "oot"))
