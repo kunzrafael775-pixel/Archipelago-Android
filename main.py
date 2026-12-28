@@ -26,7 +26,13 @@ sys.modules["ModuleUpdate"] = mu
 # Storage Access Framework) und background_loading.py (Hauptbildschirm
 # sofort, Worlds im Hintergrund). Siehe README_SD_CARD.md.
 import background_loading
+import native_shims
 import sd_card
+
+# orjson/jellyfish/bsdiff4 haben kein ARM64-Recipe (x86-64-ELF in
+# APK 21, WorldLoading-Thread starb). Reine Python-Ersatzmodule
+# eintragen, bevor Launcher/Worlds sie importieren.
+native_shims.install()
 
 # App-privater Ordner fuer Config, Cache-Spiegel der APworlds, Players,
 # output und Log. Die .apworld-Dateien selbst liegen auf der SD-Karte
