@@ -6,7 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,yaml,yml,txt,apworld,ttf,md
 source.include_patterns = Archipelago/*,sd_card.py,background_loading.py,native_shims.py
 version = 0.6.8
-android.numeric_version = 1014
+android.numeric_version = 1015
 # KEINE nativen Pakete ohne ARM64-Recipe: orjson, jellyfish, bsdiff4
 # und cymem brachten x86-64-ELF-Dateien in die arm64-APK (APK 21) und
 # toeteten den Worlds-Import. Ersatz: native_shims.py (reines Python).
