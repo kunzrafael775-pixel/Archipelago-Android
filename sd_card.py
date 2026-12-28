@@ -236,7 +236,16 @@ def _ensure_subfolder(resolver, tree_uri, name):
     finden oder anlegen. Gibt die document_id zurueck oder None."""
     from jnius import autoclass
     documents = autoclass("android.provider.DocumentsContract")
-    for doc_id, child_name, mime in _tree_children(resolver, tree_uri):
+    try:
+        children = _tree_children(resolver, tree_uri)
+    except Exception:
+        # z. B. SecurityException, wenn die persistierte SAF-
+        # Berechtigung weg ist: nicht die ganze Spiegelung abbrechen,
+        # der Aufrufer loggt den Fehler und laedt offizielle Games.
+        print(f"Unterordner {name}: Ordner nicht lesbar", flush=True)
+        traceback.print_exc()
+        return None
+    for doc_id, child_name, mime in children:
         if child_name == name and mime == DIRECTORY_MIME:
             return doc_id
     try:
@@ -332,10 +341,22 @@ def mirror_to_cache(target_dir):
                     os.remove(tmp_path)
                 except Exception:
                     pass
-    except Exception:
+    except Exception as exc:
         print("SD-Karten-Ordner konnte nicht gelesen werden "
-              "(Karte entfernt oder Berechtigung weg?)", flush=True)
+              f"({type(exc).__name__}: {exc})", flush=True)
         traceback.print_exc()
+        if "SecurityException" in type(exc).__name__ or \
+                "Permission" in str(exc):
+            # Persistierte Berechtigung weg: gespeicherte URI loeschen,
+            # damit beim naechsten Start der Ordnerdialog wieder kommt
+            # statt bei jedem Start still zu scheitern.
+            try:
+                os.remove(_config_path())
+                print("Gespeicherte Ordner-Berechtigung geloescht, "
+                      "Dialog kommt beim naechsten Start wieder.",
+                      flush=True)
+            except Exception:
+                pass
         return []
     # Nur frueher gespiegelte, jetzt fehlende Dateien aus dem Cache nehmen.
     for stale in previously - set(mirrored):
