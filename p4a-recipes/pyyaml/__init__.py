@@ -11,7 +11,7 @@ class PyYAMLRecipe(PyProjectRecipe):
     """
 
     version = "6.0.2"
-    url = "https://files.pythonhosted.org/packages/source/P/PyYAML/PyYAML-{version}.tar.gz"
+    url = "https://files.pythonhosted.org/packages/source/p/pyyaml/pyyaml-{version}.tar.gz"
     name = "pyyaml"
     site_packages_name = "yaml"
     depends = ["python3", "setuptools"]
