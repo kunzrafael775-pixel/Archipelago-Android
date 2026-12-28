@@ -7,6 +7,7 @@ import zipfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import background_loading
+import native_shims
 import sd_card
 
 
@@ -134,3 +135,28 @@ class EarlyTilesTest(unittest.TestCase):
     def test_hint_shows_progress(self):
         self.assertIn("42s", background_loading.format_hint(42.9, "oot"))
         self.assertIn("oot", background_loading.format_hint(42.9, "oot"))
+
+
+class NativeShimsTest(unittest.TestCase):
+    def test_orjson_roundtrip(self):
+        native_shims.install()
+        import orjson
+        self.assertEqual(orjson.loads(b'{"a": 1}'), {"a": 1})
+        self.assertEqual(
+            orjson.loads(orjson.dumps({"b": 2, "a": 1},
+                                      option=orjson.OPT_SORT_KEYS)),
+            {"a": 1, "b": 2})
+
+    def test_jellyfish_similarity(self):
+        native_shims.install()
+        import jellyfish
+        self.assertGreater(
+            jellyfish.jaro_winkler_similarity("martha", "marhta"), 0.9)
+        self.assertEqual(
+            jellyfish.levenshtein_distance("kitten", "sitting"), 3)
+
+    def test_bsdiff4_imports_but_patch_is_clear_error(self):
+        native_shims.install()
+        import bsdiff4
+        with self.assertRaises(RuntimeError):
+            bsdiff4.patch(b"a", b"b")
